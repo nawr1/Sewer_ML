@@ -1,0 +1,11 @@
+import pandas as pd
+from config import IMAGES_DIR, RAW_CSV, FILTERED_CSV
+
+images = {f.name for f in IMAGES_DIR.iterdir()}
+# images = set(list(os.listdir(IMAGES_DIR)))
+
+df = pd.read_csv(RAW_CSV)
+total_rows = len(df)
+df_filtered = df[df["Filename"].isin(images)]
+df_filtered.to_csv(FILTERED_CSV, index = False)
+filtered_rows = len(df_filtered)

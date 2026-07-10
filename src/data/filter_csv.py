@@ -1,4 +1,7 @@
+import sys
 import pandas as pd
+from pathlib import Path
+sys.path.append(str(Path(__file__).resolve().parent.parent))
 from config import IMAGES_DIR, RAW_CSV, FILTERED_CSV
 
 images = {f.name for f in IMAGES_DIR.iterdir()}

@@ -54,12 +54,3 @@ def build_model(name: str, num_classes: int, pretrained : bool = True) -> nn.Mod
     raise ValueError(f"Unknown model : {name}. Choices are : small_cnn, resnet101, tresnet")
     
 MODEL_NAMES = ["small_cnn", "resnet101", "tresnet"]
-
-
-
-
-
-
-
-
-

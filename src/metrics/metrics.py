@@ -85,12 +85,3 @@ def evaluate_predictions(y_true, y_pred, class_names, threshold = 0.5, y_scores 
         "per_class_precision_recall": per_class_pr,
     }
 
-# if __name__ == "__main__":
-#     rng = np.random.default_rng(0)
-#     names = list(CIW_WEIGHTS.keys())
-#     y_true = rng.integers(0, 2, size=(200, len(names)))
-#     y_scores = rng.random(size=(200, len(names)))
- 
-#     results = evaluate_predictions(y_true, None, names, threshold=0.5, y_scores=y_scores)
-#     print("F2_CIW:", round(results["F2_CIW"] * 100, 2))
-#     print("F1_Normal:", round(results["F1_Normal"] * 100, 2))

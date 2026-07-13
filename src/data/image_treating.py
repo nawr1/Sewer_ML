@@ -48,8 +48,6 @@ class SewerDataset(Dataset):
             raise FileNotFoundError (f"Non existent image: {img_path}")
         image = cv2.cvtColor(image, cv2.COLOR_BGR2RGB)
         image = self.transform(image)
-        # image = image.astype("float32") / 255.0
-        # image = torch.from_numpy(image.transpose(2, 0, 1))
         labels = torch.tensor(row[self.label_cols].values.astype("float32"))
         return image, labels
     

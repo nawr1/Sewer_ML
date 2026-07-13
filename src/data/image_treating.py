@@ -6,8 +6,8 @@ from torch.utils.data import Dataset, DataLoader
 from torchvision import transforms
 
 NON_LABEL_COLS = {"Filename", "WaterLevel", "ND", "Defect"}
-MEAN = [0.474, 0.405, 0.335]
-STD = [0.229, 0.199, 0.170]
+MEAN = [0.475, 0.406, 0.333]
+STD = [0.230, 0.200, 0.170]
 
 class SewerDataset(Dataset):
     def __init__(self, csv_file, img_dir, train = True):

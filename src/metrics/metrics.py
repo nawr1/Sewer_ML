@@ -1,5 +1,5 @@
 import numpy as np
-from sklearn.metrics import precision_score, recall_score, sk_fbeta_score
+from sklearn.metrics import precision_score, recall_score, fbeta_score as sk_fbeta_score
 
 CIW_WEIGHTS = {
     "VA": 0.0310,
@@ -34,24 +34,24 @@ def per_class_precision_recall(y_true, y_pred, class_names):
     for i, name in enumerate(class_names):
         p, r = precision_recall(y_true[:, i], y_pred[:, i])
         results[name] = {"precision": p, "recall": r}
-        return results
+    return results
     
 def fbeta_score(y_true, y_pred, beta = 2.0, eps = 1e-8):
     y_true = np.asarray(y_true)
     y_pred = np.asarray(y_pred)
-    return fbeta_score(y_true, y_pred, beta = beta, zero_division = 0)
+    return sk_fbeta_score(y_true, y_pred, beta = beta, zero_division = 0)
 
 def per_class_fbeta(y_true, y_pred, class_names, beta = 2.0):
     scores = {}
     for i, name in enumerate(class_names):
         scores[name] = fbeta_score(y_true[:, i], y_pred[:, i], beta = beta)
-        return scores
+    return scores
     
 def f2_ciw(y_true, y_pred, class_names, ciw_weights = CIW_WEIGHTS):
     per_class = per_class_fbeta(y_true, y_pred, class_names, beta = 2.0)
     numerator = 0
     denominator = 0
-    for name, f2 in per_class.items:
+    for name, f2 in per_class.items():
         if name in ciw_weights:
             w = ciw_weights[name]
             numerator += f2 * w

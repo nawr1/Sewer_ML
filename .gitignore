@@ -1,5 +1,6 @@
 data/images/
 data/test/
 __pycache__/
-# *.pth models
+*.pt
+*.json
 .env

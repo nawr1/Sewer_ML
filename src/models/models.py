@@ -34,7 +34,7 @@ class SmallCNN(nn.Module):
         x = torch.flatten(x, 1)
         return self.classifier(x)
         
-def build_model(name: str, num_classes: int, pretrained : bool = True) -> nn.Module:
+def build_model(name: str, num_classes: int, pretrained: bool = True, dropout: float = 0.4) -> nn.Module:
     name = name.lower()
     if name == "small_cnn":
         return SmallCNN(num_classes)
@@ -43,13 +43,16 @@ def build_model(name: str, num_classes: int, pretrained : bool = True) -> nn.Mod
         weights = models.ResNet101_Weights.DEFAULT if pretrained else None
         model = models.resnet101(weights = weights)
         in_features = model.fc.in_features
-        model.fc = nn.Linear(in_features, num_classes)
+        model.fc = nn.Sequential(
+            nn.Dropout(p=dropout),
+            nn.Linear(in_features, num_classes)
+        )
         return model
     
     if name == "tresnet":
         if not _HAS_TIMM:
             raise ImportError("To use TresNet, install 'timm")
-        model = timm.create_model("tresnet_m", pretrained = pretrained, num_classes = num_classes)
+        model = timm.create_model("tresnet_m", pretrained = pretrained, num_classes = num_classes, drop_rate=dropout)
         return model
     raise ValueError(f"Unknown model : {name}. Choices are : small_cnn, resnet101, tresnet")
     

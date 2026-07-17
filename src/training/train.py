@@ -1,0 +1,208 @@
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+import torch.nn as nn
+from torch.utils.data import DataLoader
+from tqdm import tqdm
+
+# Make sure "src" is importable regardless of where the script is launched from
+# train.py lives in src/training/, so we go up one level to reach src/
+SRC_DIR = Path(__file__).resolve().parent.parent
+sys.path.append(str(SRC_DIR))
+
+from data.image_treating import SewerDataset
+from models.models import build_model, MODEL_NAMES
+from metrics.metrics import evaluate_predictions
+
+
+def get_device():
+    if torch.cuda.is_available():
+        return torch.device("cuda")
+    if torch.backends.mps.is_available():
+        return torch.device("mps")
+    return torch.device("cpu")
+
+
+def run_epoch(model, loader, criterion, optimizer, device, train=True, desc="train"):
+    model.train() if train else model.eval()
+    total_loss = 0.0
+    n_batches = 0
+
+    context = torch.enable_grad() if train else torch.no_grad()
+    with context:
+        pbar = tqdm(loader, desc=desc, leave=False)
+        for images, labels in pbar:
+            images = images.to(device)
+            labels = labels.to(device)
+
+            if train:
+                optimizer.zero_grad()
+
+            outputs = model(images)
+            loss = criterion(outputs, labels)
+
+            if train:
+                loss.backward()
+                optimizer.step()
+
+            total_loss += loss.item()
+            n_batches += 1
+            pbar.set_postfix(loss=total_loss / n_batches)
+
+    return total_loss / max(n_batches, 1)
+
+
+def evaluate(model, loader, criterion, device, class_names, threshold=0.5, desc="valid"):
+    """Run validation and compute loss + SewerML metrics (F2-CIW, F1-Normal)."""
+    model.eval()
+    total_loss = 0.0
+    n_batches = 0
+    all_scores = []
+    all_true = []
+
+    with torch.no_grad():
+        pbar = tqdm(loader, desc=desc, leave=False)
+        for images, labels in pbar:
+            images = images.to(device)
+            labels = labels.to(device)
+
+            outputs = model(images)
+            loss = criterion(outputs, labels)
+
+            total_loss += loss.item()
+            n_batches += 1
+            pbar.set_postfix(loss=total_loss / n_batches)
+
+            scores = torch.sigmoid(outputs).cpu().numpy()
+            all_scores.append(scores)
+            all_true.append(labels.cpu().numpy())
+
+    y_scores = np.concatenate(all_scores, axis=0)
+    y_true = np.concatenate(all_true, axis=0)
+
+    metrics = evaluate_predictions(
+        y_true, y_pred=None, class_names=class_names, threshold=threshold, y_scores=y_scores
+    )
+    valid_loss = total_loss / max(n_batches, 1)
+
+    return valid_loss, metrics
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--model", type=str, default="resnet101", choices=MODEL_NAMES, help="Model to train")
+    parser.add_argument("--train_csv", type=str, default="data/filter/train_split.csv")
+    parser.add_argument("--valid_csv", type=str, default="data/filter/valid_split.csv")
+    parser.add_argument("--img_dir", type=str, default="data/images")
+    parser.add_argument("--epochs", type=int, default=5)
+    parser.add_argument("--batch_size", type=int, default=32)
+    parser.add_argument("--lr", type=float, default=1e-4)
+    parser.add_argument("--num_workers", type=int, default=2)
+    parser.add_argument("--pretrained", action="store_true", default=True)
+    parser.add_argument("--threshold", type=float, default=0.5, help="Decision threshold for metrics")
+    parser.add_argument("--train_sample", type=int, default=None, help="Limit training set to N rows (default: use all)")
+    parser.add_argument("--valid_sample", type=int, default=None, help="Limit validation set to N rows (default: use all)")
+    parser.add_argument(
+        "--quick",
+        action="store_true",
+        help="Smoke test: 1 epoch on a tiny subset (200 train / 50 valid rows), to check everything runs.",
+    )
+    args = parser.parse_args()
+
+    device = get_device()
+    print(f"Device: {device}")
+
+    print(f"Loading train CSV: {args.train_csv}")
+    train_dataset = SewerDataset(args.train_csv, args.img_dir, train=True)
+    print(f"Loading valid CSV: {args.valid_csv}")
+    valid_dataset = SewerDataset(args.valid_csv, args.img_dir, train=False)
+
+    if args.quick:
+        print("Quick mode: using a small subset (200 train / 50 valid) and 1 epoch.")
+        args.train_sample = args.train_sample or 200
+        args.valid_sample = args.valid_sample or 50
+        args.epochs = 1
+
+    if args.train_sample:
+        n = min(args.train_sample, len(train_dataset.df))
+        print(f"Using a subset of {n} training rows.")
+        train_dataset.df = train_dataset.df.sample(n=n, random_state=42).reset_index(drop=True)
+
+    if args.valid_sample:
+        n = min(args.valid_sample, len(valid_dataset.df))
+        print(f"Using a subset of {n} validation rows.")
+        valid_dataset.df = valid_dataset.df.sample(n=n, random_state=42).reset_index(drop=True)
+
+    num_classes = len(train_dataset.label_cols)
+    print(f"Number of classes: {num_classes} -> {train_dataset.label_cols}")
+
+    train_loader = DataLoader(
+        train_dataset, batch_size=args.batch_size, shuffle=True, num_workers=args.num_workers
+    )
+    valid_loader = DataLoader(
+        valid_dataset, batch_size=args.batch_size, shuffle=False, num_workers=args.num_workers
+    )
+
+    print(f"Building model: {args.model}")
+    model = build_model(args.model, num_classes=num_classes, pretrained=args.pretrained)
+    model = model.to(device)
+
+    pos_weight = train_dataset.class_weights().to(device)
+    criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
+    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
+    scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
+        optimizer, mode="max", factor=0.5, patience=2
+    )
+    best_f2 = 0.0
+    checkpoint_dir = Path("models")
+    checkpoint_dir.mkdir(parents=True, exist_ok=True)
+    checkpoint_path = checkpoint_dir / f"{args.model}_best.pt"
+
+    history = []
+
+    for epoch in range(1, args.epochs + 1):
+        start = time.time()
+        train_loss = run_epoch(model, train_loader, criterion, optimizer, device, train=True, desc=f"Epoch {epoch} [train]")
+        valid_loss, metrics = evaluate(
+            model, valid_loader, criterion, device, train_dataset.label_cols,
+            threshold=args.threshold, desc=f"Epoch {epoch} [valid]"
+        )
+        elapsed = time.time() - start
+        scheduler.step(metrics["F2_CIW"])
+        current_lr = optimizer.param_groups[0]["lr"]
+
+        print(
+            f"Epoch {epoch}/{args.epochs} | "
+            f"train_loss: {train_loss:.4f} | valid_loss: {valid_loss:.4f} | "
+            f"F2_CIW: {metrics['F2_CIW']:.4f} | F1_Normal: {metrics['F1_Normal']:.4f} | "
+            f"lr: {current_lr:.2e} | time: {elapsed:.1f}s"
+        )
+        if metrics["F2_CIW"] > best_f2:
+            best_f2 = metrics["F2_CIW"]
+            torch.save(model.state_dict(), checkpoint_path)
+            print(f"  -> New best model saved (F2_CIW: {best_f2:.4f}): {checkpoint_path}")
+
+        history.append({
+            "epoch": epoch,
+            "train_loss": train_loss,
+            "valid_loss": valid_loss,
+            "lr": current_lr,
+            **metrics,
+        })
+
+    print("\nTraining finished.")
+    print(f"Best F2_CIW: {best_f2:.4f}")
+
+    history_path = checkpoint_dir / f"{args.model}_history.json"
+    with open(history_path, "w") as f:
+        json.dump(history, f, indent=2)
+    print(f"History saved to: {history_path}")
+
+
+if __name__ == "__main__":
+    main()

@@ -10,8 +10,6 @@ import torch.nn as nn
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-# Make sure "src" is importable regardless of where the script is launched from
-# train.py lives in src/training/, so we go up one level to reach src/
 SRC_DIR = Path(__file__).resolve().parent.parent
 sys.path.append(str(SRC_DIR))
 
@@ -58,7 +56,6 @@ def run_epoch(model, loader, criterion, optimizer, device, train=True, desc="tra
 
 
 def evaluate(model, loader, criterion, device, class_names, threshold=0.5, desc="valid"):
-    """Run validation and compute loss + SewerML metrics (F2-CIW, F1-Normal)."""
     model.eval()
     total_loss = 0.0
     n_batches = 0
@@ -107,6 +104,7 @@ def main():
     parser.add_argument("--threshold", type=float, default=0.5, help="Decision threshold for metrics")
     parser.add_argument("--train_sample", type=int, default=None, help="Limit training set to N rows (default: use all)")
     parser.add_argument("--valid_sample", type=int, default=None, help="Limit validation set to N rows (default: use all)")
+    parser.add_argument("--patience", type=int, default=5, help="Early stopping patience (epochs without F2_CIW improvement)")  # NEW
     parser.add_argument(
         "--quick",
         action="store_true",
@@ -149,10 +147,11 @@ def main():
     )
 
     print(f"Building model: {args.model}")
-    model = build_model(args.model, num_classes=num_classes, pretrained=args.pretrained)
+    model = build_model(args.model, num_classes=num_classes, pretrained=args.pretrained)  
     model = model.to(device)
 
-    pos_weight = train_dataset.class_weights().to(device)
+    pos_weight = train_dataset.class_weights(max_weight=50.0).to(device)  
+    print("Class weights:", dict(zip(train_dataset.label_cols, pos_weight.tolist())))  
     criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
     optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
@@ -164,6 +163,7 @@ def main():
     checkpoint_path = checkpoint_dir / f"{args.model}_best.pt"
 
     history = []
+    epochs_without_improvement = 0  
 
     for epoch in range(1, args.epochs + 1):
         start = time.time()
@@ -182,10 +182,14 @@ def main():
             f"F2_CIW: {metrics['F2_CIW']:.4f} | F1_Normal: {metrics['F1_Normal']:.4f} | "
             f"lr: {current_lr:.2e} | time: {elapsed:.1f}s"
         )
+
         if metrics["F2_CIW"] > best_f2:
             best_f2 = metrics["F2_CIW"]
             torch.save(model.state_dict(), checkpoint_path)
             print(f"  -> New best model saved (F2_CIW: {best_f2:.4f}): {checkpoint_path}")
+            epochs_without_improvement = 0  
+        else:
+            epochs_without_improvement += 1 
 
         history.append({
             "epoch": epoch,
@@ -194,6 +198,9 @@ def main():
             "lr": current_lr,
             **metrics,
         })
+        if epochs_without_improvement >= args.patience:
+            print(f"\nEarly stopping: no F2_CIW improvement for {args.patience} epochs.")
+            break
 
     print("\nTraining finished.")
     print(f"Best F2_CIW: {best_f2:.4f}")

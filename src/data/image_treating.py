@@ -51,12 +51,14 @@ class SewerDataset(Dataset):
         labels = torch.tensor(row[self.label_cols].values.astype("float32"))
         return image, labels
     
-    def class_weights(self):
+    def class_weights(self, max_weight: float = 50.0):
         n = len(self.df)
         weights = []
         for col in self.label_cols:
             n_c = max(self.df[col].sum(), 1)
-            weights.append((n - n_c) / n_c)
+            w = (n - n_c) / n_c
+            w = min(w, max_weight)
+            weights.append(w)
         return torch.tensor(weights, dtype = torch.float32)
     
 if __name__ == "__main__":

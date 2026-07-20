@@ -150,10 +150,10 @@ def main():
     model = build_model(args.model, num_classes=num_classes, pretrained=args.pretrained)  
     model = model.to(device)
 
-    pos_weight = train_dataset.class_weights(max_weight=50.0).to(device)  
+    pos_weight = train_dataset.class_weights().to(device)  
     print("Class weights:", dict(zip(train_dataset.label_cols, pos_weight.tolist())))  
     criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
-    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr)
+    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=1e-4)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
         optimizer, mode="max", factor=0.5, patience=2
     )

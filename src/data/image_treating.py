@@ -23,7 +23,7 @@ class SewerDataset(Dataset):
                 transforms.ToPILImage(),
                 transforms.Resize((224, 224)),
                 transforms.RandomHorizontalFlip(p = 0.5),
-                transforms.ColorJitter(brightness = 0.1, contrast = 0.1),
+                transforms.ColorJitter(brightness=0.1, contrast=0.1, saturation=0.1, hue=0.1),
                 transforms.ToTensor(),
                 transforms.Normalize(mean = MEAN, std = STD)
             ])
@@ -51,13 +51,12 @@ class SewerDataset(Dataset):
         labels = torch.tensor(row[self.label_cols].values.astype("float32"))
         return image, labels
     
-    def class_weights(self, max_weight: float = 50.0):
+    def class_weights(self):
         n = len(self.df)
         weights = []
         for col in self.label_cols:
             n_c = max(self.df[col].sum(), 1)
             w = (n - n_c) / n_c
-            w = min(w, max_weight)
             weights.append(w)
         return torch.tensor(weights, dtype = torch.float32)
     

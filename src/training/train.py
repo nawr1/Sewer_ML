@@ -12,7 +12,6 @@ from tqdm import tqdm
 
 SRC_DIR = Path(__file__).resolve().parent.parent
 sys.path.append(str(SRC_DIR))
-
 from data.image_treating import SewerDataset
 from models.models import build_model, MODEL_NAMES
 from metrics.metrics import evaluate_predictions
@@ -42,6 +41,8 @@ def run_epoch(model, loader, criterion, optimizer, device, train=True, desc="tra
                 optimizer.zero_grad()
 
             outputs = model(images)
+            if isinstance(outputs, (tuple, list)):  
+                outputs = outputs[0]
             loss = criterion(outputs, labels)
 
             if train:
@@ -69,6 +70,8 @@ def evaluate(model, loader, criterion, device, class_names, threshold=0.5, desc=
             labels = labels.to(device)
 
             outputs = model(images)
+            if isinstance(outputs, (tuple, list)):  
+                outputs = outputs[0]
             loss = criterion(outputs, labels)
 
             total_loss += loss.item()
@@ -104,7 +107,7 @@ def main():
     parser.add_argument("--threshold", type=float, default=0.5, help="Decision threshold for metrics")
     parser.add_argument("--train_sample", type=int, default=None, help="Limit training set to N rows (default: use all)")
     parser.add_argument("--valid_sample", type=int, default=None, help="Limit validation set to N rows (default: use all)")
-    parser.add_argument("--patience", type=int, default=5, help="Early stopping patience (epochs without F2_CIW improvement)")  # NEW
+    parser.add_argument("--patience", type=int, default=5, help="Early stopping patience (epochs without F2_CIW improvement)")  
     parser.add_argument(
         "--quick",
         action="store_true",

@@ -14,5 +14,3 @@ TEST_FILTERED_CSV = FILTER_DIR / "SewerMl_Test_filter.csv"
 
 for folder in [IMAGES_DIR, RAW_DIR, FILTER_DIR, REPORTS_DIR, TEST_DIR]:
     folder.mkdir(parents = True, exist_ok = True)
-
-# epoch 4-5 au dessus sur apprentissage pour resnet

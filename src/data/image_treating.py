@@ -23,7 +23,9 @@ class SewerDataset(Dataset):
                 transforms.ToPILImage(),
                 transforms.Resize((224, 224)),
                 transforms.RandomHorizontalFlip(p = 0.5),
+                transforms.RandomRotation(degrees=10),
                 transforms.ColorJitter(brightness=0.1, contrast=0.1, saturation=0.1, hue=0.1),
+                transforms.RandomAffine(degrees=0, translate=(0.05, 0.05)),
                 transforms.ToTensor(),
                 transforms.Normalize(mean = MEAN, std = STD)
             ])
@@ -68,6 +70,6 @@ if __name__ == "__main__":
     print("Labels : ", labels)
     loader = DataLoader(dataset, batch_size = 32, shuffle = True)
     for images, labels in loader:
-        print("Batch images: ", image.shape)
+        print("Batch images: ", images.shape)
         print("Batch labels: ", labels.shape)
         break

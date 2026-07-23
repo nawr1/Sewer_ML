@@ -15,7 +15,7 @@ except ImportError:
     _HAS_ULTRALYTICS = False
 
         
-def build_model(name: str, num_classes: int, pretrained: bool = True, dropout: float = 0.4) -> nn.Module:
+def build_model(name: str, num_classes: int, pretrained: bool = True, dropout: float = 0.5) -> nn.Module:
     name = name.lower()
     if name == "resnet101":
         weights = models.ResNet101_Weights.DEFAULT if pretrained else None

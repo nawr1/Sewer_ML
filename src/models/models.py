@@ -14,7 +14,25 @@ try:
 except ImportError:
     _HAS_ULTRALYTICS = False
 
-        
+class MultiLabelClassifyHead(nn.Module):
+    def __init__(self, orig_classify, num_classes, droupout):
+        super().__init__()
+        self.conv = orig_classify.conv
+        self.pool = orig_classify.conv
+        self.drop = nn.Dropout(p = droupout)
+        in_features = orig_classify.linear.in_features
+        self.linear = nn.Linear(in_features, num_classes)
+
+    def forward(self, x):
+        if isinstance(x, list):
+            x = torch.cat(x, 1)
+        x = self.conv(x)
+        x = self.pool(x)
+        x= x.flatten(1)
+        x = self.drop(x)
+        x = self.linear(x)
+        return x
+
 def build_model(name: str, num_classes: int, pretrained: bool = True, dropout: float = 0.5) -> nn.Module:
     name = name.lower()
     if name == "resnet101":
@@ -39,11 +57,7 @@ def build_model(name: str, num_classes: int, pretrained: bool = True, dropout: f
         yolo_wrapper = YOLO("yolov8n-cls.pt" if pretrained else "yolov8n-cls.yaml") 
         yolo_model = yolo_wrapper.model
         last_block = yolo_model.model[-1]
-        in_features = last_block.linear.in_features
-        last_block.linear = nn.Sequential(
-            nn.Dropout(p=dropout),
-            nn.Linear(in_features, num_classes)
-        )
+        yolo_model.model[-1] = MultiLabelClassifyHead(last_block, num_classes, dropout)
         return yolo_model
     raise ValueError(f"Unknown model : {name}. Choices are : resnet101, tresnet, yolov8_cls")
 

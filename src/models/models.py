@@ -54,7 +54,7 @@ def build_model(name: str, num_classes: int, pretrained: bool = True, dropout: f
     if name == "yolov8_cls":
         if not _HAS_ULTRALYTICS:
             raise ImportError("To use YOLO, install 'ultralytics'")
-        yolo_wrapper = YOLO("yolov8n-cls.pt" if pretrained else "yolov8n-cls.yaml") 
+        yolo_wrapper = YOLO("yolov8s-cls.pt" if pretrained else "yolov8s-cls.yaml") 
         yolo_model = yolo_wrapper.model
         last_block = yolo_model.model[-1]
         new_head = MultiLabelClassifyHead(last_block, num_classes, dropout)

@@ -67,6 +67,8 @@ def build_model(name: str, num_classes: int, pretrained: bool = True, dropout: f
         new_head.i = last_block.i       
         new_head.type = "MultiLabelClassifyHead"  
         yolo_model.model[-1] = new_head
+        for param in yolo_model.parameters():
+            param.requires_grad = True
         return yolo_model
     raise ValueError(f"Unknown model : {name}. Choices are : resnet101, tresnet, yolov8_cls")
 

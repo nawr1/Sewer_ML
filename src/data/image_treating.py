@@ -17,7 +17,6 @@ class SewerDataset(Dataset):
             self.df = pd.read_csv(csv_file)
         self.img_dir = Path(img_dir)
         self.label_cols = [label for label in self.df.columns if label not in NON_LABEL_COLS]
-
         if train:
             self.transform = transforms.Compose([
                 transforms.ToPILImage(),

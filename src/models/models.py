@@ -17,6 +17,18 @@ except ImportError:
 class MultiLabelClassifyHead(nn.Module):
     def __init__(self, orig_classify, num_classes, dropout):
         super().__init__()
+        in_channels = orig_classify.conv.conv.in_channels
+        self.extra_conv1 = nn.Sequential(
+            nn.Conv2d(in_channels, in_channels, kernel_size = 3, padding = 1),
+            nn.BatchNorm2d(in_channels),
+            nn.SiLU()
+        )
+
+        self.extra_conv2 = nn.Sequential(
+                    nn.Conv2d(in_channels, in_channels, kernel_size = 3, padding = 1),
+                    nn.BatchNorm2d(in_channels),
+                    nn.SiLU()
+                )
         self.conv = orig_classify.conv
         self.pool = orig_classify.pool
         self.drop = nn.Dropout(p = dropout)
@@ -31,6 +43,8 @@ class MultiLabelClassifyHead(nn.Module):
     def forward(self, x):
         if isinstance(x, list):
             x = torch.cat(x, 1)
+        x = self.extra_conv1(x)
+        x = self.extra_conv2(x)
         x = self.conv(x)
         x = self.pool(x)
         x= x.flatten(1)
@@ -53,13 +67,13 @@ def build_model(name: str, num_classes: int, pretrained: bool = True, dropout: f
     if name == "tresnet":
         if not _HAS_TIMM:
             raise ImportError("To use TresNet, install 'timm")
-        model = timm.create_model("tresnet_m", pretrained = pretrained, num_classes = num_classes, drop_rate=dropout)
+        model = timm.create_model("tresnet_m", pretrained = pretrained, num_classes = num_classes, drop_rate = dropout)
         return model
 
     if name == "yolov8_cls":
         if not _HAS_ULTRALYTICS:
             raise ImportError("To use YOLO, install 'ultralytics'")
-        yolo_wrapper = YOLO("yolov8m-cls.pt" if pretrained else "yolov8m-cls.yaml") 
+        yolo_wrapper = YOLO("yolov8l-cls.pt" if pretrained else "yolov8l-cls.yaml") 
         yolo_model = yolo_wrapper.model
         last_block = yolo_model.model[-1]
         new_head = MultiLabelClassifyHead(last_block, num_classes, dropout)

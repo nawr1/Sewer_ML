@@ -13,10 +13,10 @@ total_rows = len(df)
 df_filtered = df[df["Filename"].isin(images)]
 df_filtered.to_csv(FILTERED_CSV, index = False)
 filtered_rows = len(df_filtered)
+print(filtered_rows)
 
 test_df = pd.read_csv(TEST_CSV)
 total_rows_test = len(test_df)
 test_df_filter = test_df[test_df["Filename"].isin(test_images)]
 test_df_filter.to_csv(TEST_FILTERED_CSV, index = False)
 test_rows = len(test_df_filter)
-print(test_rows)

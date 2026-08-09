@@ -96,10 +96,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--model", type=str, default="resnet101", choices=MODEL_NAMES, help="Model to train")
     parser.add_argument("--train_csv", type=str, default="data/filter/train_split.csv")
-    parser.add_argument("--valid_csv", type=str, default="data/filter/valid_split.csv")à
+    parser.add_argument("--valid_csv", type=str, default="data/filter/valid_split.csv")
     parser.add_argument("--img_dir", type=str, default="data/images")
     parser.add_argument("--epochs", type=int, default=5)
-    parser.add_argument("--batch_size", type=int, default=32)
+    parser.add_argument("--batch_size", type=int, default=16)
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--num_workers", type=int, default=2)
     parser.add_argument("--pretrained", action="store_true", default=True)

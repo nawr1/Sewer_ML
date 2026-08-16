@@ -3,9 +3,9 @@ import pandas as pd
 from pathlib import Path
 
 def main():
-    parser = argparse.ArgumentParser(description="Filter the dataset to keep only the Top N classes.")
-    parser.add_argument("--csv", type=str, required=True, help="Path to the filtered train CSV")
-    parser.add_argument("--top", type=int, default=10, help="Number of top classes to keep (default: 10)")
+    parser = argparse.ArgumentParser(description = "Filter the dataset to keep only the Top N classes.")
+    parser.add_argument("--csv", type = str, required = True, help = "Path to the filtered train CSV")
+    parser.add_argument("--top", type = int, default = 10, help = "Number of top classes to keep (default: 10)")
     args = parser.parse_args()
 
     input_path = Path(args.csv)
@@ -32,7 +32,7 @@ def main():
     df_final = df_reduced[mask].reset_index(drop=True)
     df_final.to_csv(output_path, index=False)
 
-    print("\n--- Filtering completed ---")
+    print("\nFiltering completed")
     print(f"Target: Top {args.top} classes")
     print(f"Kept classes: {label_cols}")
     print(f"Remaining rows: {len(df_final)} (out of {len(df)})")

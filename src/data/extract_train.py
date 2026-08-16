@@ -21,7 +21,7 @@ zip_files = sorted(downloads_dir.glob("train*.zip"))
 print(f"Found {len(zip_files)} files: {[f.name for f in zip_files]}")
 
 for zip_path in zip_files:
-    print(f"Extracting {zip_path.name}...")
+    print(f"Extracting {zip_path.name}")
     with zipfile.ZipFile(zip_path, 'r') as zip_ref:
         zip_ref.extractall(IMAGES_DIR, members=None, pwd=None)
     zip_path.unlink()

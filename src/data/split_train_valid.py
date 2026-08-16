@@ -18,7 +18,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--csv", type=str, required=True, help="Path to the filtered train CSV")
     parser.add_argument("--out_dir", type=str, default=None, help="Output directory (default: same directory as --csv)")
-    parser.add_argument("--val_size", type=float, default=0.15, help="Validation proportion (default 0.15)")
+    parser.add_argument("--val_size", type=float, default=0.2, help="Validation proportion (default 0.20)")
     parser.add_argument("--seed", type=int, default=42, help="Seed for reproducibility")
     args = parser.parse_args()
 

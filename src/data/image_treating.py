@@ -10,13 +10,16 @@ MEAN = [0.475, 0.406, 0.333]
 STD = [0.230, 0.200, 0.170]
 
 class SewerDataset(Dataset):
-    def __init__(self, csv_file, img_dir, train = True):
+    def __init__(self, csv_file, img_dir, train = True, binary = False):
         if isinstance(csv_file, pd.DataFrame):
             self.df = csv_file.reset_index(drop = True)
         else :
             self.df = pd.read_csv(csv_file)
         self.img_dir = Path(img_dir)
-        self.label_cols = [label for label in self.df.columns if label not in NON_LABEL_COLS]
+        if binary:
+            self.label_cols = ["Defect"]
+        else:
+            self.label_cols = [label for label in self.df.columns if label not in NON_LABEL_COLS]
         if train:
             self.transform = transforms.Compose([
                 transforms.ToPILImage(),

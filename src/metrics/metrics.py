@@ -70,7 +70,18 @@ def evaluate_predictions(y_true, y_pred, class_names, threshold = 0.5, y_scores 
  
     y_true = np.asarray(y_true)
     y_pred = np.asarray(y_pred)
- 
+
+    if class_names == ["Defect"]:
+        precision, recall = precision_recall(y_true[:, 0], y_pred[:, 0])
+        f1 = fbeta_score(y_true[:, 0], y_pred[:, 0], beta=1.0)
+        f2 = fbeta_score(y_true[:, 0], y_pred[:, 0], beta=2.0)
+        return {
+            "F2_CIW": f2,
+            "F1_Normal": f1,
+            "precision": precision,
+            "recall": recall,
+        }
+    
     score_f2ciw, per_class = f2_ciw(y_true, y_pred, class_names)
     per_class_pr = per_class_precision_recall(y_true, y_pred, class_names)
  

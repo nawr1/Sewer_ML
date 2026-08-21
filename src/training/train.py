@@ -10,7 +10,7 @@ import torch.nn as nn
 from torch.utils.data import DataLoader
 from tqdm import tqdm
 
-SRC_DIR = Path(__file__).resolve().parent.parent    
+SRC_DIR = Path(__file__).resolve().parent.parent
 sys.path.append(str(SRC_DIR))
 from data.image_treating import SewerDataset
 from models.models import build_model, MODEL_NAMES
@@ -108,7 +108,11 @@ def main():
     parser.add_argument("--train_sample", type=int, default=None, help="Limit training set to N rows (default: use all)")
     parser.add_argument("--valid_sample", type=int, default=None, help="Limit validation set to N rows (default: use all)")
     parser.add_argument("--patience", type=int, default=5, help="Early stopping patience (epochs without F2_CIW improvement)")
-    parser.add_argument("--binary", action="store_true", help="Train Stage 1 binary defect detector (Defect vs Normal)")  # NEW
+    parser.add_argument("--patience_loss", type=int, default=3, help="Early stopping patience for valid_loss exceeding tolerance")  
+    parser.add_argument("--loss_threshold", type=float, default=0.1, help="Valid loss increase tolerance vs best before counting as exceeded")  
+    parser.add_argument("--dropout", type=float, default=0.5, help="Dropout rate for the classifier head")  
+    parser.add_argument("--weight_decay", type=float, default=5e-4, help="Weight decay (L2 regularization) for the optimizer")  
+    parser.add_argument("--binary", action="store_true", help="Train Stage 1 binary defect detector (Defect vs Normal)")
     parser.add_argument(
         "--quick",
         action="store_true",
@@ -120,9 +124,9 @@ def main():
     print(f"Device: {device}")
 
     print(f"Loading train CSV: {args.train_csv}")
-    train_dataset = SewerDataset(args.train_csv, args.img_dir, train=True, binary=args.binary)  # CHANGED
+    train_dataset = SewerDataset(args.train_csv, args.img_dir, train=True, binary=args.binary)
     print(f"Loading valid CSV: {args.valid_csv}")
-    valid_dataset = SewerDataset(args.valid_csv, args.img_dir, train=False, binary=args.binary)  # CHANGED
+    valid_dataset = SewerDataset(args.valid_csv, args.img_dir, train=False, binary=args.binary)
 
     if args.quick:
         print("Quick mode: using a small subset (200 train / 50 valid) and 1 epoch.")
@@ -150,27 +154,28 @@ def main():
         valid_dataset, batch_size=args.batch_size, shuffle=False, num_workers=args.num_workers
     )
 
-    print(f"Building model: {args.model}")
-    model = build_model(args.model, num_classes=num_classes, pretrained=args.pretrained)
+    print(f"Building model: {args.model} (dropout={args.dropout})")
+    model = build_model(args.model, num_classes=num_classes, pretrained=args.pretrained, dropout=args.dropout) 
     model = model.to(device)
 
     pos_weight = train_dataset.class_weights().to(device)
     print("Class weights:", dict(zip(train_dataset.label_cols, pos_weight.tolist())))
     criterion = nn.BCEWithLogitsLoss(pos_weight=pos_weight)
-    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=1e-4)
+    optimizer = torch.optim.Adam(model.parameters(), lr=args.lr, weight_decay=args.weight_decay)  
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
         optimizer, mode="max", factor=0.5, patience=2
     )
     best_f2 = 0.0
+    best_valid_loss = float("inf")  
     checkpoint_dir = Path("models")
     checkpoint_dir.mkdir(parents=True, exist_ok=True)
 
-    # NEW: suffixe différent selon Stage 1 (binary) ou Stage 2/normal, pour ne pas écraser les checkpoints
     suffix = "_binary" if args.binary else ""
     checkpoint_path = checkpoint_dir / f"{args.model}{suffix}_best.pt"
 
     history = []
-    epochs_without_improvement = 0
+    epochs_without_f2_improvement = 0 
+    epochs_loss_exceeded = 0  
 
     for epoch in range(1, args.epochs + 1):
         start = time.time()
@@ -189,14 +194,20 @@ def main():
             f"F2_CIW: {metrics['F2_CIW']:.4f} | F1_Normal: {metrics['F1_Normal']:.4f} | "
             f"lr: {current_lr:.2e} | time: {elapsed:.1f}s"
         )
-
         if metrics["F2_CIW"] > best_f2:
             best_f2 = metrics["F2_CIW"]
             torch.save(model.state_dict(), checkpoint_path)
             print(f"  -> New best model saved (F2_CIW: {best_f2:.4f}): {checkpoint_path}")
-            epochs_without_improvement = 0
+            epochs_without_f2_improvement = 0
         else:
-            epochs_without_improvement += 1
+            epochs_without_f2_improvement += 1
+
+        if valid_loss < best_valid_loss:
+            best_valid_loss = valid_loss
+            epochs_loss_exceeded = 0
+        elif valid_loss > best_valid_loss + args.loss_threshold:
+            epochs_loss_exceeded += 1
+            print(f"  -> valid_loss exceeded tolerance ({valid_loss:.4f} vs best {best_valid_loss:.4f}): {epochs_loss_exceeded}/{args.patience_loss}")
 
         history.append({
             "epoch": epoch,
@@ -205,14 +216,18 @@ def main():
             "lr": current_lr,
             **metrics,
         })
-        if epochs_without_improvement >= args.patience:
+
+        if epochs_without_f2_improvement >= args.patience:
             print(f"\nEarly stopping: no F2_CIW improvement for {args.patience} epochs.")
+            break
+        if epochs_loss_exceeded >= args.patience_loss:
+            print(f"\nEarly stopping: valid_loss exceeded tolerance for {args.patience_loss} epochs.")
             break
 
     print("\nTraining finished.")
     print(f"Best F2_CIW: {best_f2:.4f}")
 
-    history_path = checkpoint_dir / f"{args.model}{suffix}_history.json" 
+    history_path = checkpoint_dir / f"{args.model}{suffix}_history.json"
     with open(history_path, "w") as f:
         json.dump(history, f, indent=2)
     print(f"History saved to: {history_path}")

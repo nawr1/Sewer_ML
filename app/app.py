@@ -2,198 +2,126 @@ import streamlit as st
 import torch
 import sys
 import os
+import pandas as pd
 from pathlib import Path
 from PIL import Image
 from torchvision import transforms
 
-# 1. GESTION DES CHEMINS (Pour trouver le dossier 'src')
-ROOT_DIR = Path(__file__).resolve().parent.parent
+# --- CONFIGURATION ET CHEMINS ---
+ROOT_DIR = Path(__file__).resolve().parent.parent 
 SRC_DIR = ROOT_DIR / "src"
+MODELS_DIR = ROOT_DIR / "models"
 sys.path.append(str(SRC_DIR))
 
-# Import de ton constructeur de modèle
 try:
     from models.models import build_model
 except ImportError:
-    st.error("Impossible de trouver 'models.py' dans src/models/. Vérifiez votre structure de dossiers.")
+    st.error("Erreur de structure : src/models/models.py introuvable.")
+
+# --- DÉTECTION AUTOMATIQUE DES MODÈLES DISPONIBLES ---
+def get_available_models():
+    if not MODELS_DIR.exists():
+        return []
+    # On cherche les fichiers qui finissent par _best.pt (ex: resnet101_best.pt)
+    files = [f.name for f in MODELS_DIR.glob("*_best.pt") if "binary" not in f.name]
+    # On extrait juste le nom (ex: resnet101)
+    model_names = [f.replace("_best.pt", "") for f in files]
+    return sorted(model_names)
+
+available_models = get_available_models()
 
 # --- CONFIGURATION DE LA PAGE ---
-st.set_page_config(
-    page_title="Flybotix AI Inspector",
-    page_icon="🔍",
-    layout="centered"
-)
+st.set_page_config(page_title="Inspector AI", layout="centered")
 
-# --- STYLE CSS (Design épuré, Carte blanche, Fond gris clair) ---
+# --- STYLE CSS (PROPRE ET DISCRET) ---
 st.markdown("""
     <style>
-    /* Fond de l'application */
-    .stApp {
-        background-color: #F8FAFC;
-    }
-    
-    /* Conteneur principal (la carte blanche) */
-    .main-card {
-        background-color: #FFFFFF;
-        padding: 40px;
-        border-radius: 15px;
-        box-shadow: 0 4px 20px rgba(0,0,0,0.05);
-        border: 1px solid #E2E8F0;
-        margin-top: 20px;
-    }
-    
-    /* Titres */
-    h1 {
-        color: #1E293B;
-        font-family: 'Inter', sans-serif;
-        font-weight: 800;
-        text-align: center;
-        margin-bottom: 10px;
-    }
-    
-    .subtitle {
-        color: #64748B;
-        text-align: center;
-        margin-bottom: 30px;
+    [data-testid="stAppViewContainer"] { background-color: #FFFFFF !important; }
+    * { color: #1E293B !important; }
+
+    /* Cases de sélection et upload */
+    div[data-baseweb="select"], div[data-testid="stFileUploaderDropzone"] {
+        background-color: #F8FAFC !important;
+        border: 1px solid #E2E8F0 !important;
+        border-radius: 4px !important;
     }
 
-    /* Style du bouton d'analyse */
-    .stButton>button {
-        width: 100%;
-        background-color: #3B82F6;
-        color: white;
-        border-radius: 8px;
-        border: none;
-        padding: 15px;
-        font-weight: bold;
-        font-size: 16px;
-        transition: 0.3s;
-    }
-    .stButton>button:hover {
-        background-color: #2563EB;
-        box-shadow: 0 4px 12px rgba(59, 130, 246, 0.3);
+    /* Bouton Analyser (plus petit et sobre) */
+    div.stButton > button {
+        background-color: #0F172A !important; /* Noir/Bleu très foncé */
+        color: white !important;
+        border-radius: 4px !important;
+        padding: 8px 20px !important;
+        width: auto !important; /* Pas toute la largeur */
+        border: none !important;
     }
     
-    /* Barre de progression personnalisée */
-    .stProgress > div > div > div > div {
-        background-color: #3B82F6;
-    }
+    /* Supprimer les éléments inutiles de Streamlit */
+    header, footer {visibility: hidden;}
+    
+    /* Table style */
+    .stTable { border: 1px solid #F1F5F9; }
     </style>
     """, unsafe_allow_html=True)
 
 # --- CONSTANTES ---
-# L'ordre exact de tes 18 classes (de VA à OK)
-CLASS_NAMES = [
-    "VA: Water Level",
-    "RB: Cracks, breaks, and collapses",
-    "OB: Surface damage",
-    "PF: Production error",
-    "DE: Deformation",
-    "FS: Displaced joint",
-    "IS: Intruding sealing material",
-    "RO: Roots",
-    "IN: Infiltration",
-    "AF: Settled deposits",
-    "BE: Attached deposits",
-    "FO: Obstacle",
-    "GR: Branch pipe",
-    "PH: Chiseled connection",
-    "PB: Drilled connection",
-    "OS: Lateral reinstatement cuts",
-    "OP: Connection with transition profile",
-    "OK: Connection with construction changes"
-]
+CLASS_NAMES = ['VA', 'RB', 'OB', 'PF', 'DE', 'FS', 'IS', 'RO', 'IN', 'AF', 'BE', 'FO', 'GR', 'PH', 'PB', 'OS', 'OP', 'OK']
+MEAN, STD = [0.475, 0.406, 0.333], [0.230, 0.200, 0.170]
 
-# Normalisation calculée sur ton dataset Sewer-ML
-MEAN = [0.475, 0.406, 0.333]
-STD = [0.230, 0.200, 0.170]
-
-# --- FONCTIONS TECHNIQUES ---
-
+# --- FONCTIONS ---
 @st.cache_resource
-def load_trained_model(model_name, checkpoint_path):
+def load_two_stage_models(model_name):
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    # Initialisation de l'architecture (18 classes)
-    model = build_model(model_name, num_classes=len(CLASS_NAMES), pretrained=False)
-    
-    # Chargement des poids sauvegardés
-    if not os.path.exists(checkpoint_path):
-        return None, device
-        
-    state_dict = torch.load(checkpoint_path, map_location=device)
-    model.load_state_dict(state_dict)
-    model.to(device)
-    model.eval()
-    return model, device
+    path_s1 = MODELS_DIR / f"{model_name}_binary_best.pt"
+    path_s2 = MODELS_DIR / f"{model_name}_best.pt"
 
-def run_inference(image, model, device):
-    preprocess = transforms.Compose([
-        transforms.Resize((224, 224)),
-        transforms.ToTensor(),
-        transforms.Normalize(mean=MEAN, std=STD)
-    ])
-    input_tensor = preprocess(image).unsqueeze(0).to(device)
-    
+    m1 = build_model(model_name, num_classes=1, pretrained=False)
+    m1.load_state_dict(torch.load(path_s1, map_location=device))
+    m1.to(device).eval()
+
+    m2 = build_model(model_name, num_classes=len(CLASS_NAMES), pretrained=False)
+    m2.load_state_dict(torch.load(path_s2, map_location=device))
+    m2.to(device).eval()
+    return m1, m2, device
+
+def run_inference(image, m1, m2, device):
+    t = transforms.Compose([transforms.Resize((224, 224)), transforms.ToTensor(), transforms.Normalize(MEAN, STD)])
+    img_t = t(image).unsqueeze(0).to(device)
     with torch.no_grad():
-        output = model(input_tensor)
-        if isinstance(output, (list, tuple)):
-            output = output[0]
-        # Multi-label : Sigmoid pour obtenir les probabilités par classe
-        probs = torch.sigmoid(output)[0].cpu().numpy()
-    return probs
+        out1 = m1(img_t)
+        if isinstance(out1, (list, tuple)): out1 = out1[0]
+        p1 = torch.sigmoid(out1).item()
+        if p1 < 0.5: return None, p1
+        out2 = m2(img_t)
+        if isinstance(out2, (list, tuple)): out2 = out2[0]
+        p2 = torch.sigmoid(out2)[0].cpu().numpy()
+    return p2, p1
 
-# --- INTERFACE UTILISATEUR ---
+# --- INTERFACE ---
 
-st.markdown("<h1>Flybotix Inspection AI</h1>", unsafe_allow_html=True)
-st.markdown("<p class='subtitle'>Sewer Infrastructure Defect Classification PoC</p>", unsafe_allow_html=True)
+if not available_models:
+    st.warning("Aucun modèle détecté dans le dossier /models. Veuillez ajouter vos fichiers .pt")
+else:
+    model_type = st.selectbox("Modèle", available_models)
 
-with st.container():
-    # Début de la carte blanche
-    st.markdown('<div class="main-card">', unsafe_allow_html=True)
-    
-    # 1. Sélection du modèle
-    model_type = st.selectbox("Sélectionner l'architecture du modèle", ["resnet101", "yolov8_cls", "tresnet"])
-    
-    # 2. Zone de dépôt d'image
-    uploaded_file = st.file_uploader("Glissez-déposez une image d'inspection", type=["jpg", "jpeg", "png"])
-    
-    if uploaded_file is not None:
-        # Affichage de l'image chargée
-        image = Image.open(uploaded_file).convert('RGB')
-        st.image(image, use_column_width=True, caption="Image source")
-        
-        # 3. Bouton d'analyse
-        if st.button("Lancer le diagnostic"):
-            checkpoint_path = ROOT_DIR / "models" / f"{model_type}_best.pt"
-            
-            with st.spinner("Analyse des défauts par l'IA..."):
-                model, device = load_trained_model(model_type, str(checkpoint_path))
-                
-                if model is None:
-                    st.error(f"Erreur : Le fichier de poids `{model_type}_best.pt` est introuvable dans le dossier /models.")
+uploaded_file = st.file_uploader("Image d'inspection", type=["jpg", "jpeg", "png"])
+
+if uploaded_file:
+    img = Image.open(uploaded_file).convert('RGB')
+    st.image(img, width=None, use_container_width=True) # Adapté à la version 2026
+
+    if st.button("Analyser"):
+        with st.spinner("Analyse..."):
+            m1, m2, device = load_two_stage_models(model_type)
+            probs, score_s1 = run_inference(img, m1, m2, device)
+
+            st.markdown("### Résultats")
+            if probs is None:
+                st.success(f"Statut : Normal (Confiance : {(1-score_s1):.1%})")
+            else:
+                st.error(f"Statut : Défaut détecté (Confiance : {score_s1:.1%})")
+                res = [{"Défaut": CLASS_NAMES[i], "Confiance": f"{p:.1%}"} for i, p in enumerate(probs) if p > 0.05]
+                if res:
+                    st.table(pd.DataFrame(res))
                 else:
-                    probabilities = run_inference(image, model, device)
-                    
-                    st.markdown("---")
-                    st.subheader("Rapport d'inspection")
-                    
-                    # On affiche les classes détectées (seuil > 15%)
-                    found_something = False
-                    for i, prob in enumerate(probabilities):
-                        if prob > 0.15: # Seuil de détection ajustable
-                            found_something = True
-                            col_name, col_val = st.columns([2, 3])
-                            with col_name:
-                                st.markdown(f"**{CLASS_NAMES[i]}**")
-                            with col_val:
-                                st.progress(float(prob))
-                                st.caption(f"Confiance : {prob:.1%}")
-                    
-                    if not found_something:
-                        st.success("Aucun défaut structurel majeur détecté.")
-
-    # Fin de la carte blanche
-    st.markdown('</div>', unsafe_allow_html=True)
-
-# Footer
-st.markdown("<br><p style='text-align: center; color: #94A3B8; font-size: 0.8em;'>Flybotix PoC Application • Supervisor: Omar El Ghati</p>", unsafe_allow_html=True)
+                    st.write("Type de défaut non identifié précisément.")

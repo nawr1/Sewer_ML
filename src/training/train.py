@@ -230,11 +230,22 @@ def main():
     print(f"Best F2_CIW: {best_f2:.4f}")
 
     history_path = checkpoint_dir / f"{args.model}{suffix}_history.json"
-    with open(history_path, "w") as f:
-        json.dump(history, f, indent=2)
-    print(f"History saved to: {history_path}")
+    if history_path.exists():
+        with open(history_path, "r") as f:
+            all_histories = json.load(f)
+    else:
+        all_histories = []
 
-    # NEW: ajoute ce run à un fichier récapitulatif global de tous les entraînements
+    all_histories.append({
+        "timestamp": datetime.now().isoformat(),
+        "epochs": history,
+    })
+
+    with open(history_path, "w") as f:
+        json.dump(all_histories, f, indent=2)
+    print(f"History appended to: {history_path} (total runs: {len(all_histories)})")
+
+    
     summary_path = checkpoint_dir / "all_runs_summary.json"
     run_summary = {
         "timestamp": datetime.now().isoformat(),

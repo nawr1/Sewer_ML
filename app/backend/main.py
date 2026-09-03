@@ -19,7 +19,7 @@ try:
 except ImportError:
     print(f"CRITICAL: Ne trouve pas 'src' à l'adresse : {SRC_DIR}")
 
-app = FastAPI(title="Sewer AI API")
+app = FastAPI(title="Sewer AI Decision Support System")
 
 
 app.add_middleware(
@@ -29,15 +29,37 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-
 CLASS_NAMES = ['VA', 'RB', 'OB', 'PF', 'DE', 'FS', 'IS', 'RO', 'IN', 'AF', 'BE', 'FO', 'GR', 'PH', 'PB', 'OS', 'OP', 'OK']
+
+
+METADATA_DEFAUTS = {
+    'VA': {"desc": "Water Level (percentages)", "ciw": 0.0310},
+    'RB': {"desc": "Cracks, breaks, and collapses", "ciw": 1.0000},
+    'OB': {"desc": "Surface damage", "ciw": 0.5518},
+    'PF': {"desc": "Production error", "ciw": 0.2896},
+    'DE': {"desc": "Deformation", "ciw": 0.1622},
+    'FS': {"desc": "Displaced joint", "ciw": 0.6419},
+    'IS': {"desc": "Intruding sealing material", "ciw": 0.1847},
+    'RO': {"desc": "Roots", "ciw": 0.3559},
+    'IN': {"desc": "Infiltration", "ciw": 0.3131},
+    'AF': {"desc": "Settled deposits", "ciw": 0.0811},
+    'BE': {"desc": "Attached deposits", "ciw": 0.2275},
+    'FO': {"desc": "Obstacle", "ciw": 0.2477},
+    'GR': {"desc": "Branch pipe", "ciw": 0.0901},
+    'PH': {"desc": "Chiseled connection", "ciw": 0.4167},
+    'PB': {"desc": "Drilled connection", "ciw": 0.4167},
+    'OS': {"desc": "Lateral reinstatement cuts", "ciw": 0.9009},
+    'OP': {"desc": "Connection with transition profile", "ciw": 0.3829},
+    'OK': {"desc": "Connection with construction changes", "ciw": 0.4396}
+}
+
 MEAN, STD = [0.475, 0.406, 0.333], [0.230, 0.200, 0.170]
 DEVICE = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 model_cache = {}
 
 def get_two_stage_models(model_name: str):
-    """Charge ou récupère du cache les modèles Stage 1 et 2."""
+    """Charge ou récupère du cache les modèles Stage 1 (Binaire) et Stage 2 (Multi-label)."""
     if model_name in model_cache:
         return model_cache[model_name]
 
@@ -45,7 +67,7 @@ def get_two_stage_models(model_name: str):
     path_s2 = MODELS_DIR / f"{model_name}_best.pt"
 
     if not path_s1.exists() or not path_s2.exists():
-        raise FileNotFoundError(f"Fichiers .pt manquants pour {model_name} dans {MODELS_DIR}")
+        raise FileNotFoundError(f"Poids .pt manquants pour {model_name} dans {MODELS_DIR}")
 
     m1 = build_model(model_name, num_classes=1, pretrained=False)
     m1.load_state_dict(torch.load(path_s1, map_location=DEVICE))
@@ -58,10 +80,9 @@ def get_two_stage_models(model_name: str):
     model_cache[model_name] = (m1, m2)
     return m1, m2
 
-
 @app.get("/models")
 def get_available_models():
-    """Liste les architectures détectées."""
+    """Liste les architectures d'IA disponibles."""
     if not MODELS_DIR.exists():
         return {"available_models": []}
     files = [f.name for f in MODELS_DIR.glob("*_best.pt") if "binary" not in f.name]
@@ -69,6 +90,7 @@ def get_available_models():
 
 @app.post("/predict")
 async def predict(file: UploadFile = File(...), model_type: str = Query("resnet101")):
+    """Point d'entrée principal pour l'analyse Two-Stage."""
     if not file.content_type.startswith("image/"):
         raise HTTPException(status_code=400, detail="Le fichier doit être une image.")
 
@@ -90,24 +112,30 @@ async def predict(file: UploadFile = File(...), model_type: str = Query("resnet1
     with torch.no_grad():
         out1 = m1(input_tensor)
         prob_s1 = torch.sigmoid(out1[0] if isinstance(out1, (list, tuple)) else out1).item()
-
         if prob_s1 < 0.5:
             return {
                 "status": "normal",
-                "confidence": round(1 - prob_s1, 4),
+                "stage1_confidence": round(1 - prob_s1, 4),
+                "stage2_done": False,
                 "detections": []
             }
-
         out2 = m2(input_tensor)
         probs_s2 = torch.sigmoid(out2[0] if isinstance(out2, (list, tuple)) else out2)[0].cpu().numpy()
 
-    detections = [
-        {"code": CLASS_NAMES[i], "probability": round(float(p), 4)}
-        for i, p in enumerate(probs_s2) if p > 0.05
-    ]
+    detections = []
+    for i, p in enumerate(probs_s2):
+        if p > 0.05: #
+            code = CLASS_NAMES[i]
+            detections.append({
+                "code": code,
+                "description": METADATA_DEFAUTS[code]["desc"],
+                "probability": round(float(p), 4),
+                "ciw": METADATA_DEFAUTS[code]["ciw"]
+            })
 
     return {
         "status": "defect",
-        "confidence": round(prob_s1, 4),
+        "stage1_confidence": round(prob_s1, 4),
+        "stage2_done": True,
         "detections": sorted(detections, key=lambda x: x['probability'], reverse=True)
     }

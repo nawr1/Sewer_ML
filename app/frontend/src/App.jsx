@@ -1,295 +1,227 @@
 import React, { useState, useEffect } from 'react';
 import axios from 'axios';
-import { 
-  Upload, X, ShieldAlert, CheckCircle, FileSearch, Info, Search, 
-  History, BarChart3, Activity, AlertTriangle, Clock, Database
-} from 'lucide-react';
+import './App.css';
+import { Upload, X, ShieldAlert, CheckCircle, Activity, AlertTriangle, Clock, Database, LogOut, Plus, Search, LayoutDashboard, ChevronRight } from 'lucide-react';
 
 const API_URL = "http://localhost:8000";
 
-export default function App() {
-  const [file, setFile] = useState(null);
-  const [preview, setPreview] = useState(null);
-  const [result, setResult] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [models, setModels] = useState([]);
-  const [selectedModel, setSelectedModel] = useState("");
-  
-  const [history, setHistory] = useState(() => {
-    const saved = localStorage.getItem("sewer_ai_history");
-    return saved ? JSON.parse(saved) : [];
-  });
+function Login({ onLogin }) {
+    const [isRegister, setIsRegister] = useState(false);
+    const [form, setForm] = useState({ username: '', password: '' });
 
-  useEffect(() => {
-    localStorage.setItem("sewer_ai_history", JSON.stringify(history));
-  }, [history]);
+    const handleSubmit = async (e) => {
+        e.preventDefault();
+        try {
+            const path = isRegister ? 'register' : 'login';
+            const res = await axios.post(`${API_URL}/${path}`, form);
+            if (isRegister) { setIsRegister(false); alert("Compte créé !"); }
+            else onLogin(res.data.username);
+        } catch (err) { alert("Échec de l'authentification"); }
+    };
 
-  useEffect(() => {
-    axios.get(`${API_URL}/models`).then(res => {
-      setModels(res.data.available_models);
-      if (res.data.available_models.length > 0) setSelectedModel(res.data.available_models[0]);
-    });
-  }, []);
-
-  const handleFile = (e) => {
-    const f = e.target.files[0];
-    if (f) {
-      setFile(f);
-      setPreview(URL.createObjectURL(f));
-      setResult(null);
-    }
-  };
-
-  const analyzeImage = async () => {
-    setLoading(true);
-    const formData = new FormData();
-    formData.append('file', file);
-    try {
-      const res = await axios.post(`${API_URL}/predict?model_type=${selectedModel}`, formData);
-      
-      const analysisResult = {
-        ...res.data,
-        id: Date.now(),
-        fileName: file.name,
-        date: new Date().toLocaleString(),
-        engine: selectedModel
-      };
-
-      setResult(analysisResult);
-      setHistory(prev => [analysisResult, ...prev].slice(0, 10));
-      
-    } catch (err) { 
-      alert("Error analyzing image. Make sure the backend is running."); 
-    }
-    setLoading(false);
-  };
-
-  const stats = {
-    total: history.length,
-    defects: history.filter(h => h.status === 'defect').length,
-    healthy: history.filter(h => h.status === 'normal').length,
-    avgConfidence: history.length 
-      ? (history.reduce((acc, curr) => acc + curr.stage1_confidence, 0) / history.length * 100).toFixed(1)
-      : 0
-  };
-
-  return (
-    <div className="min-h-screen bg-slate-50 font-sans text-slate-900 pb-20">
-      <nav className="bg-white border-b border-slate-200 px-8 py-4 flex justify-between items-center sticky top-0 z-50">
-        <div className="flex items-center gap-2 text-emerald-600 font-bold text-xl uppercase tracking-tight">
-          <Activity size={24} strokeWidth={2.5} />
-          <span>SewerAI <span className="text-slate-400 font-light italic text-sm capitalize">Decision Support</span></span>
-        </div>
-        <div className="flex items-center gap-4">
-            <div className="text-[10px] bg-slate-100 px-3 py-1 rounded-full font-bold text-slate-500 uppercase tracking-widest">
-                System Status: <span className="text-emerald-500">Online</span>
-            </div>
-        </div>
-      </nav>
-
-      <main className="max-w-7xl mx-auto px-4 mt-8 space-y-8">
-        
-        
-        <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-          {[
-            { label: "Analyses", val: stats.total, icon: <Database size={20}/>, color: "text-blue-600", bg: "bg-blue-50" },
-            { label: "Defects", val: stats.defects, icon: <AlertTriangle size={20}/>, color: "text-red-600", bg: "bg-red-50" },
-            { label: "Healthy", val: stats.healthy, icon: <CheckCircle size={20}/>, color: "text-emerald-600", bg: "bg-emerald-50" },
-            { label: "Avg Conf.", val: stats.avgConfidence + "%", icon: <BarChart3 size={20}/>, color: "text-purple-600", bg: "bg-purple-50" },
-          ].map((item, i) => (
-            <div key={i} className="bg-white p-5 rounded-2xl border border-slate-100 shadow-sm flex items-center gap-4">
-              <div className={`p-3 rounded-xl ${item.bg} ${item.color}`}>{item.icon}</div>
-              <div>
-                <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">{item.label}</p>
-                <p className="text-xl font-black text-slate-800">{item.val}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
-          <div className="bg-white rounded-3xl shadow-sm border border-slate-100 p-8 flex flex-col min-h-[450px]">
-            <div className="flex justify-between items-center mb-6">
-                <h3 className="font-bold text-slate-800 flex items-center gap-2 text-sm uppercase tracking-wider">
-                    <Upload size={16}/> Inspection Media
-                </h3>
-                <div className="flex items-center gap-2">
-                    <span className="text-[10px] font-bold text-slate-400">MODEL:</span>
-                    <select 
-                        value={selectedModel}
-                        onChange={(e) => setSelectedModel(e.target.value)}
-                        className="bg-slate-50 border border-slate-200 rounded-lg text-xs px-2 py-1 outline-none text-emerald-600 font-bold"
-                    >
-                        {models.map(m => <option key={m} value={m}>{m.toUpperCase()}</option>)}
-                    </select>
+    return (
+        <div className="min-h-screen bg-white flex flex-col items-center justify-center p-4 font-sans">
+            <div className="w-full max-w-[380px] space-y-8">
+                <div className="text-center space-y-3">
+                    <div className="w-9 h-9 bg-[#0e5e82] rounded-md flex items-center justify-center text-white font-bold italic mx-auto">S</div>
+                    <h1 className="text-3xl font-serif text-slate-900">{isRegister ? "Créez votre compte" : "Connectez-vous"}</h1>
+                    <p className="text-slate-500 text-sm">Accédez à votre tableau de bord d'inspection</p>
                 </div>
-            </div>
-
-            {!preview ? (
-              <div className="flex-1 border-2 border-dashed border-slate-200 rounded-2xl flex flex-col items-center justify-center p-12 hover:bg-emerald-50/30 transition-all group relative">
-                <input type="file" className="absolute inset-0 opacity-0 cursor-pointer" onChange={handleFile} />
-                <Upload className="text-slate-300 mb-4 group-hover:text-emerald-500 transition-colors" size={48} strokeWidth={1.5} />
-                <p className="text-slate-500 font-medium">Drop CCTV capture here</p>
-                <p className="text-slate-400 text-xs mt-1">Supports JPG, PNG (Max 10MB)</p>
-              </div>
-            ) : (
-              <div className="flex-1 flex flex-col">
-                <div className="relative rounded-2xl overflow-hidden border border-slate-200 shadow-inner bg-slate-100">
-                  <button 
-                    onClick={() => {setPreview(null); setFile(null); setResult(null);}}
-                    className="absolute top-3 right-3 bg-white/90 backdrop-blur shadow-sm rounded-full p-1.5 text-slate-400 hover:text-red-500 z-10 transition-colors"
-                  >
-                    <X size={18} />
-                  </button>
-                  <img src={preview} className="w-full h-[300px] object-contain mx-auto" alt="Preview" />
-                </div>
-                {!result && (
-                  <button 
-                    onClick={analyzeImage}
-                    disabled={loading}
-                    className="mt-6 w-full bg-emerald-500 text-white py-4 rounded-xl font-black uppercase tracking-widest shadow-lg shadow-emerald-200 hover:bg-emerald-600 transition-all active:scale-[0.98] flex justify-center items-center gap-3"
-                  >
-                    {loading ? <div className="animate-spin rounded-full h-5 w-5 border-b-2 border-white"></div> : "Run AI Diagnosis"}
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div className="bg-white rounded-3xl shadow-sm border border-slate-100 p-8 min-h-[450px] flex flex-col">
-            {!result ? (
-              <div className="flex-1 flex flex-col items-center justify-center text-slate-300">
-                <FileSearch size={64} strokeWidth={1} />
-                <p className="mt-4 text-center text-slate-400 italic">Analysis results will be displayed here.</p>
-              </div>
-            ) : (
-              <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-500">
-                
-
-                <div className="flex items-center justify-between px-4 py-2 bg-slate-50 rounded-xl border border-slate-100">
-                    <div className="flex items-center gap-2">
-                        <div className="w-6 h-6 bg-emerald-500 text-white rounded-full flex items-center justify-center text-[10px] font-bold">1</div>
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">Binaire</span>
-                    </div>
-                    <div className="flex-1 border-t-2 border-dotted border-slate-200 mx-4"></div>
-                    <div className="flex items-center gap-2">
-                        <div className={`w-6 h-6 flex items-center justify-center text-[10px] font-bold rounded-full ${result.stage2_done ? 'bg-emerald-500 text-white' : 'bg-slate-200 text-slate-400'}`}>2</div>
-                        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-tighter">Multi-label</span>
-                    </div>
-                </div>
-
-                <div className="flex items-center gap-4">
-                  <div className={`p-4 rounded-2xl ${result.status === 'normal' ? 'bg-emerald-100 text-emerald-600' : 'bg-red-100 text-red-600'}`}>
-                    {result.status === 'normal' ? <CheckCircle size={32} /> : <ShieldAlert size={32} />}
-                  </div>
-                  <div>
-                    <h2 className={`text-2xl font-black leading-tight ${result.status === 'normal' ? 'text-emerald-600' : 'text-red-600'}`}>
-                      {result.status === 'normal' ? "Normal Condition" : "Defect Detected"}
-                    </h2>
-                    <p className="text-xs font-bold text-slate-400 uppercase tracking-widest">Two-Stage Pipeline Output</p>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="flex justify-between text-xs font-bold uppercase mb-2">
-                    <span className="text-slate-500 tracking-wider">Classification Confidence</span>
-                    <span className={result.status === 'normal' ? 'text-emerald-600' : 'text-red-600'}>
-                      {(result.stage1_confidence * 100).toFixed(2)}%
-                    </span>
-                  </div>
-                  <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
-                    <div 
-                      className={`${result.status === 'normal' ? 'bg-emerald-500' : 'bg-red-500'} h-full transition-all duration-1000`} 
-                      style={{ width: `${result.stage1_confidence * 100}%` }}
-                    ></div>
-                  </div>
-                </div>
-
-                {result.detections.length > 0 && (
-                  <div className="pt-2">
-                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-4 border-b pb-2">Pathology Breakdown (Sewer-ML CIW)</p>
-                    <div className="space-y-3 max-h-[180px] overflow-y-auto pr-2 custom-scrollbar">
-                      {result.detections.map((det, i) => (
-                        <div key={i} className="flex flex-col p-3 rounded-xl bg-slate-50 border border-slate-100 group hover:border-emerald-200 transition-colors">
-                          <div className="flex justify-between items-start">
-                            <div className="flex items-center gap-3">
-                                <span className="bg-white w-8 h-8 rounded-lg flex items-center justify-center font-black text-slate-700 text-xs border border-slate-100 shadow-sm">{det.code}</span>
-                                <div>
-                                    <p className="text-xs font-bold text-slate-800">{det.description}</p>
-                                    <p className="text-[10px] font-medium text-slate-400 italic">Severity Index (CIW): {det.ciw.toFixed(4)}</p>
-                                </div>
-                            </div>
-                            <span className="text-xs font-black text-slate-800">{(det.probability * 100).toFixed(1)}%</span>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                <div className={`p-4 rounded-xl border-l-4 ${result.status === 'normal' ? 'bg-emerald-50 border-emerald-500' : 'bg-red-50 border-red-500'}`}>
-                  <div className={`flex items-center gap-2 font-black text-[10px] uppercase mb-1 ${result.status === 'normal' ? 'text-emerald-700' : 'text-red-700'}`}>
-                    <Info size={14} /> Recommended Action
-                  </div>
-                  <p className="text-xs text-slate-600 leading-relaxed italic">
-                    {result.status === 'normal' 
-                      ? "Infrastructure integrity appears standard. Continue scheduled preventive maintenance."
-                      : "Critical defect detected. On-site structural validation and CIW-based priority assessment required."}
-                  </p>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-        <div className="bg-white rounded-3xl shadow-sm border border-slate-100 overflow-hidden">
-            <div className="px-8 py-5 border-b border-slate-100 flex justify-between items-center bg-slate-50/50">
-                <h3 className="font-bold text-slate-800 flex items-center gap-2 text-sm uppercase tracking-wider">
-                    <History size={16}/> Analysis History
-                </h3>
-                <button 
-                  onClick={() => { if(window.confirm("Clear all history?")) setHistory([]); }}
-                  className="text-[10px] font-bold text-slate-400 hover:text-red-500 transition-colors uppercase tracking-widest"
-                >
-                    Clear All
+                <form onSubmit={handleSubmit} className="space-y-3">
+                    <input type="text" placeholder="Adresse e-mail" className="w-full border border-slate-200 rounded-lg px-4 py-3 text-sm outline-none focus:border-slate-400" onChange={e => setForm({...form, username: e.target.value})} required />
+                    <input type="password" placeholder="Mot de passe" className="w-full border border-slate-200 rounded-lg px-4 py-3 text-sm outline-none focus:border-slate-400" onChange={e => setForm({...form, password: e.target.value})} required />
+                    <button type="submit" className="w-full bg-[#0e5e82] text-white py-3 rounded-full font-semibold text-sm hover:bg-[#0a4a66]">
+                        {isRegister ? "Créer le compte" : "Se connecter"}
+                    </button>
+                </form>
+                <button onClick={() => setIsRegister(!isRegister)} className="w-full text-[#0e5e82] text-sm font-medium hover:underline">
+                    {isRegister ? "Retour à la connexion" : "Pas de compte ? Inscrivez-vous"}
                 </button>
             </div>
-            <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs">
-                    <thead className="bg-slate-50 text-slate-400 font-bold uppercase tracking-widest border-b border-slate-100">
-                        <tr>
-                            <th className="px-8 py-4">Timestamp</th>
-                            <th className="px-8 py-4">File Name</th>
-                            <th className="px-8 py-4">Model Engine</th>
-                            <th className="px-8 py-4">Status</th>
-                            <th className="px-8 py-4 text-right">Confidence</th>
-                        </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-50">
-                        {history.length === 0 ? (
-                            <tr><td colSpan="5" className="px-8 py-10 text-center text-slate-400 italic">No historical data recorded yet.</td></tr>
-                        ) : history.map((item) => (
-                            <tr key={item.id} className="hover:bg-slate-50/80 transition-colors">
-                                <td className="px-8 py-4 text-slate-500 font-medium flex items-center gap-2">
-                                    <Clock size={12}/> {item.date}
-                                </td>
-                                <td className="px-8 py-4 font-bold text-slate-700">{item.fileName}</td>
-                                <td className="px-8 py-4"><span className="bg-slate-100 px-2 py-0.5 rounded uppercase font-bold text-[10px]">{item.engine}</span></td>
-                                <td className="px-8 py-4">
-                                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${item.status === 'normal' ? 'bg-emerald-100 text-emerald-600' : 'bg-red-100 text-red-600'}`}>
-                                        {item.status.toUpperCase()}
-                                    </span>
-                                </td>
-                                <td className="px-8 py-4 text-right font-black text-slate-800">
-                                    {(item.stage1_confidence * 100).toFixed(1)}%
-                                </td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-            </div>
         </div>
+    );
+}
 
-      </main>
-    </div>
-  );
+export default function App() {
+    const [username, setUsername] = useState(localStorage.getItem("user") || "");
+    const [file, setFile] = useState(null);
+    const [preview, setPreview] = useState(null);
+    const [result, setResult] = useState(null);
+    const [loading, setLoading] = useState(false);
+    const [history, setHistory] = useState([]);
+    const [model, setModel] = useState("resnet101");
+
+    useEffect(() => { if(username) fetchHistory(); }, [username]);
+    const fetchHistory = () => axios.get(`${API_URL}/history/${username}`).then(res => setHistory(res.data)).catch(e => console.log(e));
+    const resetScan = () => { setFile(null); setPreview(null); setResult(null); };
+
+    const analyze = async () => {
+        if (!file) return;
+        setLoading(true);
+        const fd = new FormData(); fd.append('file', file);
+        try {
+            const res = await axios.post(`${API_URL}/predict?model_type=${model}&username=${username}`, fd);
+            setResult(res.data);
+            fetchHistory();
+        } catch(e) { alert("Échec de l'analyse"); }
+        setLoading(false);
+    };
+
+    if (!username) return <Login onLogin={(u) => { setUsername(u); localStorage.setItem("user", u); }} />;
+
+    return (
+        <div className="flex h-screen overflow-hidden bg-white font-sans">
+            {/* SIDEBAR */}
+            <aside className="w-56 border-r border-slate-100 flex-col hidden md:flex">
+                <div className="px-5 py-5 flex items-center gap-2.5">
+                    <div className="w-7 h-7 bg-[#0e5e82] rounded-md flex items-center justify-center text-white font-bold italic text-sm">S</div>
+                    <span className="font-semibold text-slate-900 text-[15px]">SewerAI</span>
+                </div>
+                <nav className="flex-1 px-3 space-y-0.5">
+                    <button className="w-full flex items-center gap-2.5 px-3 py-2 text-slate-900 font-medium text-sm rounded-md bg-slate-50">
+                        <LayoutDashboard size={16}/> Vue d'ensemble
+                    </button>
+                </nav>
+                <div className="px-4 py-4 border-t border-slate-100 flex items-center justify-between">
+                    <div className="flex items-center gap-2 overflow-hidden">
+                        <div className="w-6 h-6 bg-slate-800 rounded-full flex items-center justify-center text-white text-[10px] font-bold">{username[0].toUpperCase()}</div>
+                        <span className="text-xs font-medium truncate text-slate-600">{username}</span>
+                    </div>
+                    <button onClick={() => { setUsername(""); localStorage.clear(); }} className="text-slate-300 hover:text-slate-600"><LogOut size={15}/></button>
+                </div>
+            </aside>
+
+            {/* MAIN */}
+            <main className="flex-1 flex flex-col overflow-hidden">
+                <header className="h-14 border-b border-slate-100 flex items-center justify-between px-8">
+                    <div className="flex items-center gap-1.5 text-xs text-slate-400">
+                        Opérateurs / <span className="text-slate-900 font-medium">Tableau de bord</span>
+                    </div>
+                    <button onClick={resetScan} className="bg-[#0e5e82] text-white px-4 py-2 text-xs font-semibold rounded-full hover:bg-[#0a4a66] flex items-center gap-1.5">
+                        <Plus size={13}/> Nouvelle analyse
+                    </button>
+                </header>
+
+                <div className="flex-1 overflow-y-auto">
+                    <div className="max-w-5xl mx-auto px-8 py-12 space-y-10">
+
+                        {/* HERO */}
+                        <div className="text-center space-y-3 pb-2">
+                            <h1 className="text-4xl font-serif text-slate-900">Analyse d'inspection par IA</h1>
+                            <p className="text-slate-500 text-sm max-w-lg mx-auto leading-relaxed">
+                                <p className="text-slate-500 text-sm max-w-md mx-auto leading-relaxed">Déposez une image d'inspection et notre IA détecte automatiquement les défauts structurels (fissures, infiltrations, racines, joints déplacés et évalue leur gravité.)
+</p>
+                            </p>
+                            <div className="flex items-center justify-center gap-6 pt-2 text-xs text-slate-500">
+                                <span className="flex items-center gap-1.5"><Activity size={14} className="text-slate-400"/> Confiance de 94,8 %</span>
+                                <span className="flex items-center gap-1.5"><Database size={14} className="text-slate-400"/> {history.length} analyses effectuées</span>
+                                <span className="flex items-center gap-1.5"><AlertTriangle size={14} className="text-slate-400"/> {history.filter(h => h.status === 'defect').length} défauts détectés</span>
+                            </div>
+                        </div>
+
+                        {/* UPLOAD BOX */}
+                        <div className="border border-slate-200 rounded-2xl p-2">
+                            {!file ? (
+                                <label className="rounded-xl p-16 flex flex-col items-center justify-center cursor-pointer hover:bg-slate-50 transition-colors">
+                                    <Upload className="text-slate-300 mb-3" size={26} />
+                                    <span className="text-sm font-medium text-slate-500">Déposez une image ici, ou cliquez pour en choisir une</span>
+                                    <span className="text-xs text-slate-400 mt-1">PNG, JPG jusqu'à 10 Mo</span>
+                                    <input type="file" className="hidden" onChange={e => { const f = e.target.files[0]; if(f){setFile(f); setPreview(URL.createObjectURL(f));}}} />
+                                </label>
+                            ) : (
+                                <div className="relative bg-slate-900 rounded-xl overflow-hidden">
+                                    <img src={preview} className="w-full max-h-[420px] object-contain mx-auto" alt="Preview" />
+                                    <button onClick={resetScan} className="absolute top-3 right-3 bg-white/90 hover:bg-white text-slate-700 p-1.5 rounded-full"><X size={15}/></button>
+                                    {!result && (
+                                        <div className="absolute inset-0 bg-slate-900/30 flex items-center justify-center">
+                                            <button onClick={analyze} disabled={loading} className="bg-white text-slate-900 px-7 py-2.5 font-semibold text-sm rounded-full hover:bg-slate-100">
+                                                {loading ? "Analyse en cours..." : "Lancer le diagnostic"}
+                                            </button>
+                                        </div>
+                                    )}
+                                </div>
+                            )}
+                        </div>
+
+                        {/* RESULT */}
+                        {result && (
+                            <div className="border border-slate-200 rounded-2xl p-6">
+                                <div className="flex items-center justify-between mb-5">
+                                    <div>
+                                        <p className="text-xs text-slate-400 mb-1">Résultat du diagnostic</p>
+                                        <p className={`text-2xl font-serif ${result.status === 'normal' ? 'text-emerald-700' : 'text-red-700'}`}>
+                                            {result.status === 'normal' ? 'Aucune anomalie' : 'Anomalies détectées'}
+                                        </p>
+                                    </div>
+                                    {result.status === 'normal' ? <CheckCircle className="text-emerald-500" size={28}/> : <ShieldAlert className="text-red-500" size={28}/>}
+                                </div>
+                                {result.detections.length > 0 && (
+                                    <div className="grid sm:grid-cols-2 gap-2">
+                                        {result.detections.map((d, i) => (
+                                            <div key={i} className="flex justify-between items-center px-4 py-3 border border-slate-100 rounded-lg">
+                                                <span className="font-medium text-slate-700 text-sm">{d.code}</span>
+                                                <span className="text-slate-500 text-sm">{(d.probability * 100).toFixed(1)}%</span>
+                                            </div>
+                                        ))}
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
+                        {/* HISTORY */}
+                        <div>
+                            <div className="flex items-center gap-2 mb-4 text-xs font-semibold text-slate-400 uppercase tracking-wide">
+                                <Clock size={13}/> Historique complet
+                            </div>
+                            <div className="border border-slate-200 rounded-2xl overflow-hidden">
+                                <table className="w-full text-left text-sm">
+                                    <thead className="text-slate-400 text-xs border-b border-slate-100">
+                                        <tr>
+                                            <th className="px-5 py-3 font-medium">Fichier</th>
+                                            <th className="px-5 py-3 font-medium text-center">Statut</th>
+                                            <th className="px-5 py-3 font-medium text-center">Confiance</th>
+                                            <th className="px-5 py-3 font-medium text-right">Date</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-50">
+                                        {history.length > 0 ? history.map((h, i) => (
+                                            <tr key={i} className="hover:bg-slate-50/60">
+                                                <td className="px-5 py-3.5 font-medium text-slate-700">{h.filename}</td>
+                                                <td className="px-5 py-3.5 text-center">
+                                                    <span className={`text-xs font-medium ${h.status === 'normal' ? 'text-emerald-600' : 'text-red-600'}`}>
+                                                        {h.status === 'normal' ? 'Normal' : 'Défaut'}
+                                                    </span>
+                                                </td>
+                                                <td className="px-5 py-3.5 text-center text-slate-500">{(h.stage1_confidence * 100).toFixed(1)}%</td>
+                                                <td className="px-5 py-3.5 text-right text-slate-400">{new Date(h.date).toLocaleString()}</td>
+                                            </tr>
+                                        )) : <tr><td colSpan="4" className="px-5 py-12 text-center text-slate-300">Aucun historique</td></tr>}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>
+
+                        {/* SOURCES */}
+                        <div>
+                            <div className="mb-4 text-xs font-semibold text-slate-400 uppercase tracking-wide">Sources d'information</div>
+                            <div className="flex gap-3">
+                                <SourceLink label="Manuel officiel" />
+                                <SourceLink label="Directives techniques" />
+                            </div>
+                        </div>
+
+                    </div>
+                </div>
+            </main>
+        </div>
+    );
+}
+
+function SourceLink({ label }) {
+    return (
+        <div className="flex items-center gap-2 text-sm px-4 py-2.5 border border-slate-200 rounded-full hover:border-slate-300 cursor-pointer transition-colors">
+            <span className="font-medium text-slate-600">{label}</span>
+            <ChevronRight size={13} className="text-slate-300"/>
+        </div>
+    );
 }

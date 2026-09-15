@@ -116,7 +116,19 @@ async def predict(file: UploadFile = File(...), model_type: str = "resnet101", u
 
 @app.get("/history/{username}")
 def history(username: str, db: Session = Depends(get_db)):
-    return db.query(ScanDB).filter(ScanDB.username == username).order_by(ScanDB.date.desc()).all()
+    scans = db.query(ScanDB).filter(ScanDB.username == username).order_by(ScanDB.date.desc()).all()
+    return [
+        {
+            "id": s.id,
+            "username": s.username,
+            "filename": s.filename,
+            "status": s.status,
+            "stage1_confidence": s.stage1_confidence,
+            "date": s.date,
+            "detections": json.loads(s.detections_json) if s.detections_json else []
+        }
+        for s in scans
+    ]
 
 @app.get("/models")
 def list_models():

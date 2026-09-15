@@ -44,6 +44,6 @@ def calculate_mean_std(csv_file, img_dir, sample_size = None):
 
 if __name__ == "__main__":
     mean, std = calculate_mean_std(FILTERED_CSV, IMAGES_DIR, sample_size = None)
-    print("\nResults on dataseet")
+    print("\nResults on dataset")
     print(f"mean = [{mean[0]:.3f}, {mean[1]:.3f}, {mean[2]:.3f}]")
     print(f"std  = [{std[0]:.3f}, {std[1]:.3f}, {std[2]:.3f}]")

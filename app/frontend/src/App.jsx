@@ -158,8 +158,8 @@ function HelpPanel({ onClose }) {
                         <p>ResNet-101 offre généralement une meilleure précision, tandis que YOLOv8 est optimisé pour une inférence plus rapide. Le choix se fait dans les Paramètres.</p>
                     </div>
                     <div>
-                        <p className="font-semibold text-slate-800 mb-1">Que signifie le seuil de confiance ?</p>
-                        <p>Il détermine à partir de quel score de probabilité un défaut est considéré comme détecté. Un seuil plus bas augmente la sensibilité mais aussi le risque de faux positifs.</p>
+                        <p className="font-semibold text-slate-800 mb-1">Que signifie le score de confiance ?</p>
+                        <p>Il combine les deux étapes du modèle : Stage 1 détecte s'il y a un défaut ou non, puis Stage 2 identifie le type de défaut. Quand un défaut est détecté, le score affiché est la probabilité la plus élevée parmi les défauts identifiés (Stage 2). Si l'image est jugée normale, c'est la confiance de Stage 1 qui est utilisée.</p>
                     </div>
                 </div>
             </div>
@@ -193,16 +193,16 @@ export default function App() {
     useEffect(() => { if(username) fetchHistory(); }, [username]);
     const fetchHistory = () => axios.get(`${API_URL}/history/${username}`).then(res => setHistory(res.data)).catch(e => console.log(e));
     const resetScan = () => { setFile(null); setPreview(null); setResult(null); setActiveView("overview"); };
+    const getConfidence = (h) => (h.confidence != null ? h.confidence : h.stage1_confidence);
 
     const avgConfidence = history.length > 0
-        ? (history.reduce((sum, h) => sum + h.stage1_confidence, 0) / history.length) * 100
+        ? (history.reduce((sum, h) => sum + getConfidence(h), 0) / history.length) * 100
         : 0;
 
     const totalScans = history.length;
     const defectsFound = history.filter(h => h.status === 'defect').length;
     const defectRate = totalScans > 0 ? (defectsFound / totalScans) * 100 : 0;
 
-    // Regroupe les scans par jour pour le graphique de tendance
     const trendData = Object.values(
         history.reduce((acc, h) => {
             const day = new Date(h.date).toLocaleDateString('fr-FR', { day: '2-digit', month: 'short' });
@@ -236,8 +236,6 @@ export default function App() {
         <div className="flex h-screen overflow-hidden bg-white font-sans">
             {showSettings && <SettingsPanel model={model} setModel={setModel} threshold={threshold} setThreshold={setThreshold} onClose={() => setShowSettings(false)} />}
             {showHelp && <HelpPanel onClose={() => setShowHelp(false)} />}
-
-            {/* SIDEBAR */}
             <aside className="w-56 border-r border-slate-100 flex-col hidden md:flex">
                 <div className="px-5 py-5 flex items-center gap-2.5">
                     <div className="w-7 h-7 bg-[#0e5e82] rounded-md flex items-center justify-center text-white font-bold italic text-sm">S</div>
@@ -291,8 +289,6 @@ export default function App() {
                     <button onClick={() => { setUsername(""); localStorage.clear(); }} className="text-slate-300 hover:text-slate-600"><LogOut size={15}/></button>
                 </div>
             </aside>
-
-            {/* MAIN */}
             <main className="flex-1 flex flex-col overflow-hidden">
                 <header className="h-14 border-b border-slate-100 flex items-center justify-between px-8">
                     <div className="flex items-center gap-1.5 text-xs text-slate-400">
@@ -313,7 +309,6 @@ export default function App() {
 
                         {activeView === "overview" && (
                             <>
-                                {/* HERO */}
                                 <div className="text-center space-y-3 pb-2">
                                     <h1 className="text-4xl font-serif text-slate-900">Analyse d'inspection par IA</h1>
                                     <p className="text-slate-500 text-sm max-w-md mx-auto leading-relaxed">
@@ -328,8 +323,6 @@ export default function App() {
                                         <span className="flex items-center gap-1.5"><AlertTriangle size={14} className="text-slate-400"/> {history.filter(h => h.status === 'defect').length} défauts détectés</span>
                                     </div>
                                 </div>
-
-                                {/* UPLOAD BOX */}
                                 <div className="border border-slate-200 rounded-2xl p-2">
                                     {!file ? (
                                         <label className="rounded-xl p-16 flex flex-col items-center justify-center cursor-pointer hover:bg-slate-50 transition-colors">
@@ -352,8 +345,6 @@ export default function App() {
                                         </div>
                                     )}
                                 </div>
-
-                                {/* RESULT */}
                                 {result && (
                                     <div className="border border-slate-200 rounded-2xl p-6">
                                         <div className="flex items-center justify-between mb-5">
@@ -361,6 +352,9 @@ export default function App() {
                                                 <p className="text-xs text-slate-400 mb-1">Résultat du diagnostic</p>
                                                 <p className={`text-2xl font-serif ${result.status === 'normal' ? 'text-emerald-700' : 'text-red-700'}`}>
                                                     {result.status === 'normal' ? 'Aucune anomalie' : 'Anomalies détectées'}
+                                                </p>
+                                                <p className="text-xs text-slate-400 mt-1">
+                                                    Confiance : {(getConfidence(result) * 100).toFixed(1)}%
                                                 </p>
                                             </div>
                                             {result.status === 'normal' ? <CheckCircle className="text-emerald-500" size={28}/> : <ShieldAlert className="text-red-500" size={28}/>}
@@ -378,7 +372,6 @@ export default function App() {
                                     </div>
                                 )}
 
-                                {/* SOURCES */}
                                 <div>
                                     <div className="mb-4 text-xs font-semibold text-slate-400 uppercase tracking-wide">Sources d'information</div>
                                     <div className="flex gap-3">
@@ -413,7 +406,7 @@ export default function App() {
                                                             {h.status === 'normal' ? 'Normal' : 'Défaut'}
                                                         </span>
                                                     </td>
-                                                    <td className="px-5 py-3.5 text-center text-slate-500">{(h.stage1_confidence * 100).toFixed(1)}%</td>
+                                                    <td className="px-5 py-3.5 text-center text-slate-500">{(getConfidence(h) * 100).toFixed(1)}%</td>
                                                     <td className="px-5 py-3.5 text-right text-slate-400">{new Date(h.date).toLocaleString()}</td>
                                                 </tr>
                                             )) : <tr><td colSpan="4" className="px-5 py-12 text-center text-slate-300">Aucun historique</td></tr>}
@@ -425,7 +418,6 @@ export default function App() {
 
                         {activeView === "stats" && (
                             <div className="space-y-8">
-                                {/* CARTES DE STATS */}
                                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
                                     <StatCard
                                         label="Analyses"
@@ -442,7 +434,7 @@ export default function App() {
                                     <StatCard
                                         label="Confiance moy."
                                         value={`${avgConfidence.toFixed(1)}%`}
-                                        sublabel="Stage 1"
+                                        sublabel="Combinée"
                                         color="bg-emerald-50"
                                     />
                                     <StatCard
@@ -453,7 +445,6 @@ export default function App() {
                                     />
                                 </div>
 
-                                {/* GRAPHIQUE DE TENDANCE */}
                                 <div className="border border-slate-200 rounded-2xl p-6">
                                     <div className="flex items-center gap-2 mb-4 text-xs font-semibold text-slate-400 uppercase tracking-wide">
                                         <TrendingUp size={13}/> Évolution des analyses
@@ -475,7 +466,6 @@ export default function App() {
                                 </div>
 
                                 <div className="grid sm:grid-cols-2 gap-6">
-                                    {/* RÉPARTITION DES DÉFAUTS */}
                                     <div className="border border-slate-200 rounded-2xl p-6">
                                         <div className="flex items-center gap-2 mb-4 text-xs font-semibold text-slate-400 uppercase tracking-wide">
                                             <BarChart3 size={13}/> Répartition des défauts
@@ -497,7 +487,6 @@ export default function App() {
                                         )}
                                     </div>
 
-                                    {/* ACTIVITÉ RÉCENTE */}
                                     <div className="border border-slate-200 rounded-2xl p-6">
                                         <div className="flex items-center gap-2 mb-4 text-xs font-semibold text-slate-400 uppercase tracking-wide">
                                             <ScanLine size={13}/> Activité récente

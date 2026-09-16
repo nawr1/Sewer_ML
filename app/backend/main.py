@@ -13,7 +13,6 @@ from sqlalchemy import Column, Integer, String, Float, DateTime, Text, create_en
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker, Session
 
-# --- CONFIGURATION DES CHEMINS ---
 BASE_PATH = Path(__file__).resolve().parent.parent.parent
 SRC_DIR = BASE_PATH / "src"
 MODELS_DIR = BASE_PATH / "models"
@@ -24,7 +23,6 @@ try:
 except ImportError:
     print(f"CRITICAL: Folder 'src' not found at: {SRC_DIR}")
 
-# --- BASE DE DONNÉES ---
 DATABASE_URL = "sqlite:///./sewer_ai.db"
 engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
@@ -43,6 +41,7 @@ class ScanDB(Base):
     filename = Column(String)
     status = Column(String)
     stage1_confidence = Column(Float)
+    confidence = Column(Float)  
     date = Column(DateTime, default=datetime.utcnow)
     detections_json = Column(Text)
 
@@ -57,7 +56,6 @@ class LoginRequest(BaseModel):
     username: str
     password: str
 
-# --- APP FASTAPI ---
 app = FastAPI()
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
@@ -105,13 +103,42 @@ async def predict(file: UploadFile = File(...), model_type: str = "resnet101", u
     tensor = tf(img).unsqueeze(0).to(DEVICE)
     with torch.no_grad():
         p1 = torch.sigmoid(m1(tensor)).item()
-        res = {"status": "normal", "stage1_confidence": round(1-p1, 4), "detections": []}
+        stage1_confidence = round(1 - p1, 4)
+        combined_confidence = stage1_confidence
+        res = {
+            "status": "normal",
+            "stage1_confidence": stage1_confidence,
+            "confidence": combined_confidence,
+            "detections": [],
+        }
         if p1 >= 0.5:
             p2 = torch.sigmoid(m2(tensor))[0].cpu().numpy()
-            dets = [{"code": CLASS_NAMES[i], "description": METADATA_DEFAUTS[CLASS_NAMES[i]]["desc"], "probability": round(float(p), 4), "ciw": METADATA_DEFAUTS[CLASS_NAMES[i]]["ciw"]} for i, p in enumerate(p2) if p > 0.05]
-            res.update({"status": "defect", "stage1_confidence": round(p1, 4), "detections": dets})
+            dets = [
+                {
+                    "code": CLASS_NAMES[i],
+                    "description": METADATA_DEFAUTS[CLASS_NAMES[i]]["desc"],
+                    "probability": round(float(p), 4),
+                    "ciw": METADATA_DEFAUTS[CLASS_NAMES[i]]["ciw"],
+                }
+                for i, p in enumerate(p2) if p > 0.05
+            ]
+            combined_confidence = round(max((d["probability"] for d in dets), default=p1), 4)
+            res.update({
+                "status": "defect",
+                "stage1_confidence": round(p1, 4),
+                "confidence": combined_confidence,
+                "detections": dets,
+            })
     if username:
-        db.add(ScanDB(username=username, filename=file.filename, status=res["status"], stage1_confidence=res["stage1_confidence"], detections_json=json.dumps(res["detections"]))); db.commit()
+        db.add(ScanDB(
+            username=username,
+            filename=file.filename,
+            status=res["status"],
+            stage1_confidence=res["stage1_confidence"],
+            confidence=res["confidence"],
+            detections_json=json.dumps(res["detections"]),
+        ))
+        db.commit()
     return res
 
 @app.get("/history/{username}")
@@ -124,6 +151,7 @@ def history(username: str, db: Session = Depends(get_db)):
             "filename": s.filename,
             "status": s.status,
             "stage1_confidence": s.stage1_confidence,
+            "confidence": s.confidence,
             "date": s.date,
             "detections": json.loads(s.detections_json) if s.detections_json else []
         }
@@ -132,4 +160,4 @@ def history(username: str, db: Session = Depends(get_db)):
 
 @app.get("/models")
 def list_models():
-    return {"available_models": sorted(list(set([f.name.replace("_best.pt","").replace("_binary","") for f in MODELS_DIR.glob("*.pt")])))} 
+    return {"available_models": sorted(list(set([f.name.replace("_best.pt","").replace("_binary","") for f in MODELS_DIR.glob("*.pt")])))}
